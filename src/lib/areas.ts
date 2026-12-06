@@ -9,6 +9,7 @@ export const AREAS = [
   'Chuno',
   'Likombe',
   'Majengo',
+  'Kambarage',
   'Kianga',
   'Mikindani',
   'Magomeni',
