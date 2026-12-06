@@ -10,6 +10,7 @@ export interface RidaUser {
   role: UserRole;
   area?: string;
   business_name?: string;
+  shop_items?: string; // shops only: plain-text list of what they sell
 }
 
 // ── Send OTP to phone number ───────────────────────────────────
@@ -70,6 +71,7 @@ export async function createProfile(profile: {
   role: UserRole;
   area?: string;
   business_name?: string;
+  shop_items?: string;
 }): Promise<{ error: string | null }> {
   const { error } = await supabase.from('profiles').upsert(profile);
   return { error: error?.message ?? null };

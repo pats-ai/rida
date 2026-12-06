@@ -1,250 +1,294 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
+import { MapPin, Phone, ShoppingBag, Home } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { RidaUser } from '../lib/auth';
-import { MapPin, Package, RefreshCw, CheckCircle, Play } from 'lucide-react';
-import { motion } from 'motion/react';
 import { sendNotification } from '../lib/notifications';
 
-interface DriverDashboardProps {
-  user: RidaUser;
-}
+// ─────────────────────────────────────────────────────────────
+// What a rider sees:
+//   1. "New errands" — customers waiting for someone to buy for them
+//      (errands near the rider's area are shown first)
+//   2. "My errands" — the ones he accepted, moving through:
+//        accepted  → [I've bought it + real price] →
+//        bought    → [Delivered & paid]            → done
+// ─────────────────────────────────────────────────────────────
 
-interface RideRequest {
+interface Errand {
   id: string;
   user_id: string;
+  status: string;
   pickup_location: string;
   dropoff_location: string;
-  status: string;
-  type: 'ride' | 'delivery';
-  driver_id?: string;
-  recipient_name?: string;
-  recipient_phone?: string;
-  notes?: string;
+  items_wanted: string | null;
+  max_spend: number | null;
+  offered_fee: number | null;
+  item_cost: number | null;
+  shop_name: string | null;
+  shop_area: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  customer_area: string | null;
+  driver_id: string | null;
+  type: string;
   created_at: string;
 }
 
-export function DriverDashboard({ user }: DriverDashboardProps) {
-  const [pending, setPending] = useState<RideRequest[]>([]);
-  const [myRides, setMyRides] = useState<RideRequest[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [acting,  setActing]  = useState<string | null>(null);
-  const [online,  setOnline]  = useState(true);
+const fmt = (n: number) => n.toLocaleString('en-US');
 
-  // ── Fetch (called once on mount only) ───────────────────
-  const fetchRides = async () => {
+export function DriverDashboard({ user }: { user: RidaUser }) {
+  const [pending, setPending]   = useState<Errand[]>([]);
+  const [mine, setMine]         = useState<Errand[]>([]);
+  const [loading, setLoading]   = useState(true);
+  const [acting, setActing]     = useState<string | null>(null);
+  const [notice, setNotice]     = useState('');
+
+  // Per-card inputs for the "I've bought it" step (keyed by errand id)
+  const [paid, setPaid] = useState<Record<string, string>>({});
+  const [fee,  setFee]  = useState<Record<string, string>>({});
+
+  // ── Load (server-side filtered — we only download what we need) ──
+  const load = async () => {
     setLoading(true);
-    const { data } = await supabase
-      .from('ride_requests')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (data) {
-      setPending(data.filter(r => r.status === 'pending'));
-      setMyRides(data.filter(r => r.driver_id === user.id && r.status !== 'completed'));
-    }
+    const [p, m] = await Promise.all([
+      supabase.from('ride_requests').select('*')
+        .eq('type', 'errand').eq('status', 'pending')
+        .order('created_at', { ascending: false }),
+      supabase.from('ride_requests').select('*')
+        .eq('type', 'errand').eq('driver_id', user.id).in('status', ['accepted', 'bought'])
+        .order('created_at', { ascending: false }),
+    ]);
+    setPending((p.data as Errand[]) ?? []);
+    setMine((m.data as Errand[]) ?? []);
     setLoading(false);
   };
 
-  // ── Realtime — update state directly, no refetch ─────────
+  // ── Live updates — only errand rows ──────────────────────
   useEffect(() => {
-    fetchRides();
+    load();
     const ch = supabase
-      .channel('driver_realtime')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ride_requests' }, payload => {
-        const r = payload.new as RideRequest;
-        if (r.status === 'pending') {
-          setPending(prev => [r, ...prev]);
-        }
-      })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ride_requests' }, payload => {
-        const r = payload.new as RideRequest;
-        // Remove from pending if no longer pending
-        if (r.status !== 'pending') {
-          setPending(prev => prev.filter(x => x.id !== r.id));
-        }
-        // Update my rides
-        if (r.driver_id === user.id) {
-          if (r.status === 'completed') {
-            setMyRides(prev => prev.filter(x => x.id !== r.id));
+      .channel(`rider_errands_${user.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ride_requests', filter: 'type=eq.errand' },
+        payload => {
+          const r = payload.new as Errand;
+          if (r.status === 'pending') setPending(prev => prev.some(x => x.id === r.id) ? prev : [r, ...prev]);
+        })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ride_requests', filter: 'type=eq.errand' },
+        payload => {
+          const r = payload.new as Errand;
+          // back in the pending pool (e.g. another rider released it)
+          if (r.status === 'pending') {
+            setPending(prev => prev.some(x => x.id === r.id) ? prev.map(x => x.id === r.id ? r : x) : [r, ...prev]);
           } else {
-            setMyRides(prev => {
-              const exists = prev.find(x => x.id === r.id);
-              if (exists) return prev.map(x => x.id === r.id ? r : x);
-              return [r, ...prev];
-            });
+            setPending(prev => prev.filter(x => x.id !== r.id));
           }
-        }
-      })
+          // my own errands
+          if (r.driver_id === user.id && ['accepted', 'bought'].includes(r.status)) {
+            setMine(prev => prev.some(x => x.id === r.id) ? prev.map(x => x.id === r.id ? r : x) : [r, ...prev]);
+          } else {
+            setMine(prev => prev.filter(x => x.id !== r.id));
+          }
+        })
       .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    // Safety net: live updates skip rows a rider is no longer allowed to see
+    // (e.g. another rider accepted it), so also refresh every 30 seconds.
+    const timer = setInterval(load, 30000);
+    return () => { supabase.removeChannel(ch); clearInterval(timer); };
   }, [user.id]);
 
-  // ── Accept ───────────────────────────────────────────────
-  const acceptRide = async (ride: RideRequest) => {
-    setActing(ride.id);
-    const { error } = await supabase
-      .from('ride_requests')
-      .update({
-        status:      'accepted',
-        driver_id:   user.id,
-        driver_name: user.full_name,
-        vehicle:     'Honda CB 125',
-        plate:       'T 234 ABC',
-        eta:         '5 mins',
-      })
-      .eq('id', ride.id)
-      .eq('status', 'pending');
+  // Errands near this rider first (shop area OR customer area matches his area)
+  const near = (e: Errand) => !!user.area && (e.shop_area === user.area || e.customer_area === user.area);
+  const sortedPending = [...pending].sort((a, b) => Number(near(b)) - Number(near(a)));
 
-    if (error) {
-      alert('Could not accept — try again');
-    } else {
-      // Notify the commuter their ride was accepted
-      await sendNotification(
-        ride.user_id,
-        '🏍️ Driver on the way',
-        `${user.full_name} accepted your ride · ETA 5 mins`
-      );
+  // ── Accept ───────────────────────────────────────────────
+  const accept = async (e: Errand) => {
+    setActing(e.id); setNotice('');
+    // The .eq('status','pending') guard means only ONE rider can win.
+    // .select() returns the rows that were actually changed, so an empty
+    // list tells us someone else was faster.
+    const { data, error } = await supabase.from('ride_requests')
+      .update({
+        status: 'accepted',
+        driver_id: user.id,
+        driver_name: user.full_name,
+        driver_phone: user.phone,
+      })
+      .eq('id', e.id).eq('status', 'pending')
+      .select('id');
+
+    if (error) setNotice('Something went wrong. Please try again.');
+    else if (!data || data.length === 0) setNotice('Sorry — another rider just took that one.');
+    else {
+      await sendNotification(e.user_id, '🏍️ Rider found',
+        `${user.full_name} is going to buy your items. You can call him to agree the fee.`);
+      await load();
     }
     setActing(null);
   };
 
-  // ── Start ────────────────────────────────────────────────
-  const startRide = async (ride: RideRequest) => {
-    setActing(ride.id);
-    await supabase.from('ride_requests').update({ status: 'in_progress' }).eq('id', ride.id);
-    // Notify commuter ride has started
-    await sendNotification(
-      ride.user_id,
-      '🏍️ Ride in progress',
-      `${user.full_name} has started your ride`
-    );
+  // ── Bought: rider enters the REAL price he paid ──────────
+  const markBought = async (e: Errand) => {
+    const cost = parseInt(paid[e.id] ?? '', 10);
+    if (!Number.isFinite(cost) || cost < 0) { setNotice('Enter how much you paid for the items.'); return; }
+    // The fee may have been agreed by phone — rider can correct it here.
+    const finalFee = fee[e.id] !== undefined && fee[e.id] !== '' ? parseInt(fee[e.id], 10) : (e.offered_fee ?? 0);
+
+    setActing(e.id); setNotice('');
+    const { error } = await supabase.from('ride_requests')
+      .update({ status: 'bought', item_cost: cost, offered_fee: finalFee })
+      .eq('id', e.id).eq('driver_id', user.id);
+    if (error) setNotice('Could not save. Please try again.');
+    else {
+      await sendNotification(e.user_id, '🛍️ Items bought',
+        `Items cost ${fmt(cost)} TSh + fee ${fmt(finalFee)} TSh = ${fmt(cost + finalFee)} TSh to pay on delivery.`);
+    }
     setActing(null);
   };
 
-  // ── Complete ─────────────────────────────────────────────
-  const completeRide = async (ride: RideRequest) => {
-    setActing(ride.id);
-    await supabase.from('ride_requests').update({ status: 'completed' }).eq('id', ride.id);
-    // Notify commuter ride is done
-    await sendNotification(
-      ride.user_id,
-      '✅ Ride complete',
-      `You have arrived at ${ride.dropoff_location}`
-    );
+  // ── Delivered & paid ─────────────────────────────────────
+  const complete = async (e: Errand) => {
+    setActing(e.id); setNotice('');
+    await supabase.from('ride_requests').update({ status: 'completed' }).eq('id', e.id).eq('driver_id', user.id);
+    await sendNotification(e.user_id, '✅ Delivered', 'Your order has been delivered. Thank you!');
     setActing(null);
   };
 
-  const TypeIcon = ({ type }: { type: string }) =>
-    type === 'delivery'
-      ? <Package size={14} className="text-blue-400" />
-      : <MapPin   size={14} className="text-primary"  />;
+  // ── Can't do it → put it back for other riders ───────────
+  const release = async (e: Errand) => {
+    setActing(e.id); setNotice('');
+    await supabase.from('ride_requests')
+      .update({ status: 'pending', driver_id: null, driver_name: null, driver_phone: null })
+      .eq('id', e.id).eq('driver_id', user.id).eq('status', 'accepted');
+    await sendNotification(e.user_id, 'Rider changed', 'Your rider could not do it. We are finding another rider.');
+    setActing(null);
+  };
+
+  const inputCls = 'w-full bg-surface-container-high rounded-xl py-3 px-4 text-sm focus:outline-none focus:ring-1 focus:ring-secondary/40 placeholder:text-on-surface-variant/30';
 
   return (
     <div className="space-y-10">
 
-      {/* ── Online toggle ── */}
-      <div className="flex items-center justify-between section-recession px-5 py-4">
-        <div>
-          <p className="font-bold text-sm">{user.full_name}</p>
-          <p className="text-xs text-on-surface-variant font-mono mt-0.5">{online ? 'Taking requests' : 'Off duty'}</p>
-        </div>
-        <button
-          onClick={() => setOnline(v => !v)}
-          className={`px-5 py-2 rounded-xl text-xs font-bold transition-all ${online ? 'bg-primary text-on-primary' : 'bg-surface-container-high text-on-surface-variant'}`}
-        >
-          {online ? 'Online' : 'Offline'}
-        </button>
+      {notice && (
+        <p className="text-sm font-mono text-yellow-400 section-recession px-4 py-3">{notice}</p>
+      )}
+
+      {/* ── My errands ── */}
+      <div>
+        <h3 className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.3em] mb-3 px-1">My errands</h3>
+        {mine.length === 0 && <p className="text-sm text-on-surface-variant font-mono">No active errands</p>}
+
+        {mine.map(e => {
+          const cost  = parseInt(paid[e.id] ?? '', 10);
+          const overLimit = e.max_spend != null && Number.isFinite(cost) && cost > e.max_spend;
+          const total = e.item_cost != null ? e.item_cost + (e.offered_fee ?? 0) : null;
+          return (
+            <motion.div key={e.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+              className="section-recession p-5 mb-3 border border-secondary/20">
+
+              <p className="text-[11px] font-mono font-bold text-secondary mb-2">
+                {e.status === 'accepted' ? '1 · Go to the shop and buy' : '2 · Take it to the customer'}
+              </p>
+
+              <p className="font-bold text-sm">{e.items_wanted}</p>
+              <p className="text-xs text-on-surface-variant mt-2 flex items-center gap-1.5"><ShoppingBag size={12} /> Buy from: {e.shop_name ?? 'Any shop — look around'}{e.shop_area ? ` (${e.shop_area})` : ''}</p>
+              <p className="text-xs text-on-surface-variant mt-1 flex items-center gap-1.5"><Home size={12} /> Deliver to: {e.dropoff_location}</p>
+              <div className="mt-2 text-xs font-mono text-on-surface-variant space-y-0.5">
+                {e.max_spend != null && <p>Customer's limit for items: {fmt(e.max_spend)} TSh</p>}
+                {e.offered_fee != null && <p>Fee offered: {fmt(e.offered_fee)} TSh</p>}
+              </div>
+
+              {e.customer_phone && (
+                <a href={`tel:${e.customer_phone}`}
+                  className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-high border border-outline-variant text-sm font-bold">
+                  <Phone size={14} /> Call {e.customer_name ?? 'customer'}
+                </a>
+              )}
+
+              {/* Step 1 → bought */}
+              {e.status === 'accepted' && (
+                <div className="mt-4 pt-4 border-t border-outline-variant space-y-3">
+                  <input className={inputCls} type="number" inputMode="numeric" min="0"
+                    placeholder="How much did you pay for the items? (TSh)"
+                    value={paid[e.id] ?? ''} onChange={ev => setPaid(p => ({ ...p, [e.id]: ev.target.value }))} />
+                  <input className={inputCls} type="number" inputMode="numeric" min="0"
+                    placeholder={`Your fee (TSh)${e.offered_fee != null ? ` — offered ${fmt(e.offered_fee)}` : ''}`}
+                    value={fee[e.id] ?? ''} onChange={ev => setFee(p => ({ ...p, [e.id]: ev.target.value }))} />
+                  {overLimit && (
+                    <p className="text-xs font-mono text-yellow-400">
+                      ⚠️ That is above the customer's limit. Call the customer to confirm before continuing.
+                    </p>
+                  )}
+                  <motion.button whileTap={{ scale: 0.97 }} disabled={acting === e.id} onClick={() => markBought(e)}
+                    className="w-full bg-secondary/20 text-secondary border border-secondary/30 py-3 rounded-xl text-sm font-bold">
+                    I've bought it
+                  </motion.button>
+                  <button onClick={() => release(e)} disabled={acting === e.id}
+                    className="w-full text-xs font-mono text-on-surface-variant underline">
+                    I can't do this one
+                  </button>
+                </div>
+              )}
+
+              {/* Step 2 → completed */}
+              {e.status === 'bought' && (
+                <div className="mt-4 pt-4 border-t border-outline-variant space-y-3">
+                  {total != null && (
+                    <div className="font-mono text-sm space-y-0.5">
+                      <p>Items you paid: {fmt(e.item_cost ?? 0)} TSh</p>
+                      <p>Your fee: {fmt(e.offered_fee ?? 0)} TSh</p>
+                      <p className="text-secondary font-bold">Collect from customer: {fmt(total)} TSh</p>
+                    </div>
+                  )}
+                  <motion.button whileTap={{ scale: 0.97 }} disabled={acting === e.id} onClick={() => complete(e)}
+                    className="w-full primary-cta py-3 rounded-xl text-sm font-bold">
+                    Delivered & paid
+                  </motion.button>
+                </div>
+              )}
+            </motion.div>
+          );
+        })}
       </div>
 
-      {/* ── Pending requests ── */}
+      {/* ── New errands ── */}
       <div>
         <div className="flex justify-between items-center mb-3 px-1">
           <h3 className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.3em]">
-            New requests {pending.length > 0 && <span className="text-primary ml-1">({pending.length})</span>}
+            New errands {pending.length > 0 && <span className="text-primary ml-1">({pending.length})</span>}
           </h3>
-          <button onClick={fetchRides}>
-            <RefreshCw size={14} className={`text-on-surface-variant ${loading ? 'animate-spin' : ''}`} />
+          <button onClick={load} className="text-[10px] font-mono text-on-surface-variant underline">
+            {loading ? 'Loading…' : 'Refresh'}
           </button>
         </div>
 
-        {!online && (
-          <p className="text-sm text-on-surface-variant font-mono section-recession px-4 py-3">
-            You are offline — go online to receive requests
-          </p>
+        {!loading && sortedPending.length === 0 && (
+          <p className="text-sm text-on-surface-variant font-mono">No new errands right now</p>
         )}
 
-        {online && pending.length === 0 && !loading && (
-          <p className="text-sm text-on-surface-variant font-mono">No pending requests</p>
-        )}
-
-        {online && pending.map(ride => (
-          <motion.div
-            key={ride.id}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="section-recession p-5 mb-3 border border-primary/20"
-          >
-            <div className="flex items-center gap-2 mb-2">
-              <TypeIcon type={ride.type} />
-              <span className="text-xs font-mono text-on-surface-variant uppercase">{ride.type}</span>
-              <div className="ml-auto w-2 h-2 rounded-full bg-primary animate-pulse" />
+        {sortedPending.map(e => (
+          <motion.div key={e.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+            className="section-recession p-5 mb-3 border border-primary/20">
+            {near(e) && (
+              <span className="inline-block text-[9px] font-mono font-bold uppercase tracking-widest bg-primary/20 text-primary px-2 py-1 rounded-full mb-2">
+                Near you
+              </span>
+            )}
+            <p className="font-bold text-sm">{e.items_wanted}</p>
+            <p className="text-xs text-on-surface-variant mt-2 flex items-center gap-1.5"><ShoppingBag size={12} /> {e.shop_name ?? 'Any shop — look around'}{e.shop_area ? ` (${e.shop_area})` : ''}</p>
+            <p className="text-xs text-on-surface-variant mt-1 flex items-center gap-1.5"><MapPin size={12} /> To: {e.dropoff_location}</p>
+            <div className="mt-2 text-xs font-mono text-on-surface-variant space-y-0.5">
+              {e.max_spend != null && <p>Items up to: {fmt(e.max_spend)} TSh (your cash)</p>}
+              {e.offered_fee != null
+                ? <p>Fee offered: {fmt(e.offered_fee)} TSh</p>
+                : <p>No fee offered — agree by phone</p>}
             </div>
-            <p className="font-bold text-sm mb-1">{ride.pickup_location} → {ride.dropoff_location}</p>
-            {ride.recipient_name && (
-              <p className="text-xs text-on-surface-variant mb-3">To: {ride.recipient_name} · {ride.recipient_phone}</p>
-            )}
-            {ride.notes && (
-              <p className="text-xs text-on-surface-variant mb-3 italic">"{ride.notes}"</p>
-            )}
-            <motion.button
-              whileTap={{ scale: 0.97 }}
-              disabled={acting === ride.id}
-              onClick={() => acceptRide(ride)}
-              className="w-full primary-cta py-3 rounded-xl text-sm font-bold mt-2"
-            >
-              {acting === ride.id ? 'Accepting...' : 'Accept'}
+            <motion.button whileTap={{ scale: 0.97 }} disabled={acting === e.id} onClick={() => accept(e)}
+              className="w-full primary-cta py-3 rounded-xl text-sm font-bold mt-4">
+              {acting === e.id ? 'Accepting…' : 'Accept'}
             </motion.button>
           </motion.div>
         ))}
       </div>
-
-      {/* ── My active rides ── */}
-      <div>
-        <h3 className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.3em] mb-3 px-1">My rides</h3>
-
-        {myRides.length === 0 && (
-          <p className="text-sm text-on-surface-variant font-mono">No active rides</p>
-        )}
-
-        {myRides.map(ride => (
-          <motion.div key={ride.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="section-recession p-5 mb-3">
-            <div className="flex items-center gap-2 mb-2">
-              <TypeIcon type={ride.type} />
-              <span className={`text-xs font-mono font-bold ${
-                ride.status === 'accepted'    ? 'text-primary' :
-                ride.status === 'in_progress' ? 'text-yellow-400' : 'text-on-surface-variant'
-              }`}>
-                {ride.status === 'accepted' ? 'Accepted' : ride.status === 'in_progress' ? 'In progress' : ride.status}
-              </span>
-            </div>
-            <p className="font-bold text-sm mb-3">{ride.pickup_location} → {ride.dropoff_location}</p>
-            <div className="flex gap-3">
-              {ride.status === 'accepted' && (
-                <motion.button whileTap={{ scale: 0.97 }} disabled={acting === ride.id} onClick={() => startRide(ride)}
-                  className="flex-1 flex items-center justify-center gap-2 bg-blue-500/20 text-blue-400 border border-blue-500/30 py-2.5 rounded-xl text-sm font-bold">
-                  <Play size={14} /> Start ride
-                </motion.button>
-              )}
-              {ride.status === 'in_progress' && (
-                <motion.button whileTap={{ scale: 0.97 }} disabled={acting === ride.id} onClick={() => completeRide(ride)}
-                  className="flex-1 flex items-center justify-center gap-2 bg-primary/20 text-primary border border-primary/30 py-2.5 rounded-xl text-sm font-bold">
-                  <CheckCircle size={14} /> Mark complete
-                </motion.button>
-              )}
-            </div>
-          </motion.div>
-        ))}
-      </div>
-
     </div>
   );
 }

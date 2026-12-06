@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Phone, ArrowRight, Shield, Loader } from 'lucide-react';
 import { sendOTP, verifyOTP, createProfile, UserRole, RidaUser } from '../lib/auth';
 import { normalisePhone } from '../lib/auth';
+import { AREAS } from '../lib/areas';
 
 interface AuthScreenProps {
   onAuth: (user: RidaUser) => void;
@@ -11,9 +12,9 @@ interface AuthScreenProps {
 type Step = 'phone' | 'otp' | 'profile';
 
 const ROLES: { value: UserRole; label: string; sub: string; emoji: string }[] = [
-  { value: 'commuter', label: 'Commuter', sub: 'Daily rides & deliveries', emoji: '🏍️' },
-  { value: 'driver',   label: 'Driver',   sub: 'I am a boda driver',       emoji: '🧑‍✈️' },
-  { value: 'business', label: 'Business', sub: 'Shop, pharmacy, office',   emoji: '🏢' },
+  { value: 'commuter', label: 'Customer', sub: 'I order things from shops in town', emoji: '🛍️' },
+  { value: 'driver',   label: 'Rider',    sub: 'I am a boda rider',                 emoji: '🏍️' },
+  { value: 'business', label: 'Shop',     sub: 'I sell things in town',             emoji: '🏪' },
 ];
 
 export function AuthScreen({ onAuth }: AuthScreenProps) {
@@ -23,6 +24,7 @@ export function AuthScreen({ onAuth }: AuthScreenProps) {
   const [name, setName]         = useState('');
   const [area, setArea]         = useState('');
   const [bizName, setBizName]   = useState('');
+  const [shopItems, setShopItems] = useState('');
   const [role, setRole]         = useState<UserRole>('commuter');
   const [loading, setLoading]   = useState(false);
   const [error, setError]       = useState('');
@@ -76,6 +78,8 @@ export function AuthScreen({ onAuth }: AuthScreenProps) {
   // ── Step 3: create profile ────────────────────────────────
   const handleCreateProfile = async () => {
     if (!name.trim()) { setError('Enter your name'); return; }
+    if (!area) { setError('Choose your area'); return; }
+    if (role === 'business' && !bizName.trim()) { setError('Enter your shop name'); return; }
     setLoading(true); setError('');
 
     // Get user id from session
@@ -88,8 +92,9 @@ export function AuthScreen({ onAuth }: AuthScreenProps) {
       phone: normalisePhone(phone),
       full_name: name,
       role,
-      area: area || undefined,
-      business_name: role === 'business' ? bizName : undefined,
+      area,
+      business_name: role === 'business' ? bizName.trim() : undefined,
+      shop_items:    role === 'business' ? shopItems.trim() : undefined,
     };
 
     const { error: err } = await createProfile(profile);
@@ -202,12 +207,15 @@ export function AuthScreen({ onAuth }: AuthScreenProps) {
               onChange={e => { setName(e.target.value); setError(''); }}
             />
 
-            <input
-              className={`${inputCls} mb-4`}
-              placeholder="Your area e.g. Shangani, Chuno"
+            {/* Area is a fixed list, so riders and shops can be matched by area */}
+            <select
+              className={`${inputCls} mb-4 appearance-none`}
               value={area}
-              onChange={e => setArea(e.target.value)}
-            />
+              onChange={e => { setArea(e.target.value); setError(''); }}
+            >
+              <option value="">{role === 'business' ? 'Where is your shop?' : 'Which area are you in?'}</option>
+              {AREAS.map(a => <option key={a} value={a}>{a}</option>)}
+            </select>
 
             {/* Role selector */}
             <p className="text-xs font-mono text-on-surface-variant uppercase tracking-widest mb-3">I am a...</p>
@@ -236,12 +244,21 @@ export function AuthScreen({ onAuth }: AuthScreenProps) {
             </div>
 
             {role === 'business' && (
-              <input
-                className={`${inputCls} mb-4`}
-                placeholder="Business name e.g. Mtwara Pharmacy"
-                value={bizName}
-                onChange={e => setBizName(e.target.value)}
-              />
+              <>
+                <input
+                  className={`${inputCls} mb-4`}
+                  placeholder="Shop name e.g. Mama R Store"
+                  value={bizName}
+                  onChange={e => { setBizName(e.target.value); setError(''); }}
+                />
+                <textarea
+                  className={`${inputCls} mb-4 resize-none`}
+                  rows={3}
+                  placeholder="What do you sell? e.g. hair conditioner, soap, rice, cooking oil"
+                  value={shopItems}
+                  onChange={e => setShopItems(e.target.value)}
+                />
+              </>
             )}
 
             {error && <p className="text-red-400 text-xs mb-4 font-mono">{error}</p>}

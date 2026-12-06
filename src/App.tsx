@@ -5,7 +5,10 @@ import {
   ShieldCheck, TrendingUp, Store, LogOut, Bell, X, Check, Star
 } from "lucide-react";
 
-import { UserDashboard }  from "./components/UserDashboard";
+import { ShopHome }       from "./components/ShopHome";
+import { AreaPicker }     from "./components/AreaPicker";
+import { ErrandHistory, CompletedCount } from "./components/ErrandHistory";
+import { CustomerHome }   from "./components/CustomerHome";
 import { DriverDashboard } from "./components/DriverDashboard";
 import { AuthScreen }     from "./components/AuthScreen";
 import { supabase }       from "./lib/supabase";
@@ -25,16 +28,8 @@ interface Notification {
 // Real notifications loaded from Supabase
 const SAMPLE_NOTIFICATIONS: Notification[] = [];
 
-// ⚠️ Placeholder driver stats — not wired to real data yet.
-// TODO: replace with a query once ride_requests has driver ratings,
-// e.g. avg(rating) + count(*) where driver_id = user.id and status = 'completed'.
-interface DriverFeedback { id: string; rider: string; comment: string; rating: number; time: string; }
-const SAMPLE_DRIVER_STATS = { rating: 4.8, totalTrips: 342 };
-const SAMPLE_DRIVER_FEEDBACK: DriverFeedback[] = [
-  { id: 'f1', rider: 'Amina',  comment: 'Very fast and polite driver!',        rating: 5, time: '2d ago' },
-  { id: 'f2', rider: 'Juma',   comment: 'Good ride, arrived on time.',         rating: 5, time: '4d ago' },
-  { id: 'f3', rider: 'Fatma',  comment: 'A bit late but drove safely.',        rating: 4, time: '1w ago' },
-];
+// Friendly names for the roles stored in the database.
+const ROLE_LABEL: Record<string, string> = { commuter: 'Customer', driver: 'Rider', business: 'Shop' };
 
 export default function App() {
   const [user,    setUser]    = useState<RidaUser | null>(null);
@@ -153,9 +148,9 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
   };
 
   const getViewText = () => {
-    if (view === 'commuter') return 'STUDIO';
-    if (view === 'driver')   return 'DRIVE';
-    return 'HUB';
+    if (view === 'commuter') return 'CUSTOMER';
+    if (view === 'driver')   return 'RIDER';
+    return 'SHOP';
   };
 
   const initials = user.full_name.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -177,7 +172,7 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
               <div className="flex items-center gap-2">
                 <div className={`h-1.5 w-1.5 rounded-full ${view === 'commuter' ? 'bg-primary' : 'bg-secondary'} animate-pulse`} />
                 <p className="text-[9px] text-on-surface-variant uppercase tracking-widest font-mono">
-                  {user.full_name} · {user.role}
+                  {user.full_name} · {ROLE_LABEL[user.role] ?? user.role}
                 </p>
               </div>
             </div>
@@ -249,26 +244,8 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
 
           {/* ── HISTORY TAB ── */}
           {tab === 'history' && (
-            <motion.div key="history" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} className="space-y-4 pb-12">
-              <h2 className="font-headline font-bold text-2xl">History</h2>
-              <p className="text-on-surface-variant text-xs font-mono uppercase tracking-widest">
-                {view === 'driver' ? 'Your completed rides' : 'Your past rides & deliveries'}
-              </p>
-              {[
-                { label: view === 'driver' ? 'Ride to Port Gate' : 'Ride to Shangani', sub: 'Today · 10:24am', amount: view === 'driver' ? '+4,500 TSh' : '4,500 TSh' },
-                { label: view === 'driver' ? 'Delivery – Chuno' : 'Delivery to Chuno', sub: 'Yesterday · 3:12pm', amount: view === 'driver' ? '+3,200 TSh' : '3,200 TSh' },
-                { label: view === 'driver' ? 'Ride to Mikindani' : 'Ride to Mikindani', sub: 'Mon · 8:55am', amount: view === 'driver' ? '+5,000 TSh' : '5,000 TSh' },
-              ].map((item, i) => (
-                <motion.div key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}
-                  className="flex items-center justify-between p-4 rounded-2xl bg-surface-container-low border border-outline-variant">
-                  <div>
-                    <p className="font-bold text-sm">{item.label}</p>
-                    <p className="text-xs text-on-surface-variant font-mono mt-1">{item.sub}</p>
-                  </div>
-                  <p className={`font-mono font-bold text-sm ${view === 'driver' ? 'text-green-400' : 'text-on-surface'}`}>{item.amount}</p>
-                </motion.div>
-              ))}
-              <p className="text-center text-xs font-mono text-on-surface-variant pt-4 opacity-50">Full history coming soon</p>
+            <motion.div key="history" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }}>
+              <ErrandHistory user={user} />
             </motion.div>
           )}
 
@@ -283,56 +260,21 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
                 <div>
                   <p className="font-bold text-lg">{user.full_name}</p>
                   <p className="text-xs font-mono text-on-surface-variant mt-1">{user.phone}</p>
-                  <p className="text-xs font-mono text-on-surface-variant">{user.area ?? 'Mtwara'}</p>
+                  <AreaPicker user={user} onChange={a => setUser({ ...user, area: a })} />
                 </div>
                 <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest ${view === 'driver' ? 'bg-secondary/10 text-secondary' : 'bg-primary/10 text-primary'}`}>
-                  {user.role}
+                  {ROLE_LABEL[user.role] ?? user.role}
                 </div>
               </div>
 
-              {/* ── DRIVER STATS ── */}
-              {view === 'driver' && (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="section-recession p-5 flex flex-col items-center justify-center gap-1">
-                      <div className="flex items-center gap-1.5">
-                        <Star size={18} className="text-secondary fill-secondary" />
-                        <span className="text-2xl font-mono font-bold">{SAMPLE_DRIVER_STATS.rating.toFixed(1)}</span>
-                      </div>
-                      <span className="text-[10px] font-mono text-on-surface-variant uppercase tracking-widest">Rating</span>
-                    </div>
-                    <div className="section-recession p-5 flex flex-col items-center justify-center gap-1">
-                      <span className="text-2xl font-mono font-bold">{SAMPLE_DRIVER_STATS.totalTrips}</span>
-                      <span className="text-[10px] font-mono text-on-surface-variant uppercase tracking-widest">Total trips</span>
-                    </div>
-                  </div>
+              <CompletedCount user={user} />
 
-                  <div className="p-6 rounded-2xl bg-surface-container-low border border-outline-variant space-y-4">
-                    <h3 className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.3em]">Rider feedback</h3>
-                    {SAMPLE_DRIVER_FEEDBACK.map(fb => (
-                      <div key={fb.id} className="pb-4 border-b border-outline-variant last:border-0 last:pb-0">
-                        <div className="flex items-center justify-between mb-1.5">
-                          <p className="font-bold text-sm">{fb.rider}</p>
-                          <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-0.5">
-                              {Array.from({ length: 5 }).map((_, i) => (
-                                <Star key={i} size={11} className={i < fb.rating ? 'text-secondary fill-secondary' : 'text-outline-variant'} />
-                              ))}
-                            </div>
-                            <span className="text-[10px] font-mono text-on-surface-variant">{fb.time}</span>
-                          </div>
-                        </div>
-                        <p className="text-xs text-on-surface-variant">{fb.comment}</p>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
+              {import.meta.env.DEV && (
               <motion.button whileTap={{ scale: 0.98 }} onClick={() => sendNotification(user.id, 'Test notification', 'This is a test push from Rida 🎉')}
                 className="w-full flex items-center justify-center gap-3 p-4 rounded-2xl border border-outline-variant bg-surface-container-low font-bold text-sm">
                 <Bell size={16} /> Send test notification
               </motion.button>
+              )}
               <motion.button whileTap={{ scale: 0.98 }} onClick={handleSignOut}
                 className="w-full flex items-center justify-center gap-3 p-4 rounded-2xl border border-red-500/20 bg-red-500/5 text-red-400 font-bold text-sm">
                 <LogOut size={16} /> Sign out
@@ -356,92 +298,43 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
                   referrerPolicy="no-referrer"
                 />
                 <div className="absolute bottom-8 left-8 z-20 max-w-[80%]">
-                  <p className="text-[10px] font-mono text-primary uppercase tracking-[0.3em] mb-3">Rides · Deliveries · Mtwara</p>
+                  <p className="text-[10px] font-mono text-primary uppercase tracking-[0.3em] mb-3">Order from shops in town</p>
                   <h2 className="font-headline text-5xl font-bold text-on-surface tracking-tighter leading-[0.9] mb-4">
                     Habari,<br /><span className="text-primary italic opacity-90">{user.full_name.split(' ')[0]}.</span>
                   </h2>
                 </div>
               </motion.section>
-              <UserDashboard user={user} />
-              <motion.section className="section-recession p-8 relative overflow-hidden group">
-                <div className="flex justify-between items-start mb-8">
-                  <div>
-                    <h3 className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em] mb-2">Your plan</h3>
-                    <p className="text-primary font-bold text-xl tracking-tight">Commuter</p>
-                  </div>
-                  <div className="bg-surface-container-high px-4 py-1.5 rounded-full text-[9px] font-mono text-on-surface-variant flex items-center gap-2">
-                    <RefreshCcw size={10} className="animate-spin-slow opacity-50" /> Renews in 14 days
-                  </div>
-                </div>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-end">
-                    <div className="flex flex-col">
-                      <span className="text-[10px] font-mono text-on-surface-variant uppercase tracking-widest">Rides used</span>
-                      <span className="text-3xl font-mono font-bold text-on-surface">14 <span className="text-on-surface-variant font-light">/ 30</span></span>
-                    </div>
-                    <span className="text-[10px] font-mono text-primary uppercase tracking-widest font-black">46% remaining</span>
-                  </div>
-                  <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden">
-                    <motion.div initial={{ width: 0 }} animate={{ width: "46%" }} transition={{ duration: 1, delay: 0.5 }}
-                      className="h-full progress-blade shadow-[0_0_15px_rgba(200,240,74,0.3)]" />
-                  </div>
-                </div>
-              </motion.section>
+              <CustomerHome user={user} />
             </motion.div>
           )}
 
-          {/* ── HOME: DRIVER ── */}
+          {/* ── HOME: RIDER ── */}
           {tab === 'home' && view === 'driver' && (
-            <motion.div key="driver" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-12">
-              <section className="grid grid-cols-2 gap-6">
-                <motion.div className="section-recession p-8 flex flex-col justify-between aspect-square">
-                  <div className="flex flex-col"><Wallet size={28} className="text-secondary mb-3" /><span className="text-[10px] font-mono text-on-surface-variant uppercase tracking-[0.2em] font-black">Earnings today</span></div>
-                  <div><h2 className="text-4xl font-mono font-bold text-on-surface tracking-tighter">8,400</h2><p className="text-secondary text-[10px] font-mono uppercase tracking-[0.2em] font-black mt-2">TSh</p></div>
-                </motion.div>
-                <motion.div className="primary-cta p-8 flex flex-col justify-between aspect-square shadow-2xl relative overflow-hidden group">
-                  <div className="flex justify-between items-start"><ShieldCheck size={28} className="text-on-primary" fill="currentColor" /><span className="text-[9px] font-mono font-bold uppercase bg-white/20 px-3 py-1 rounded-full text-on-primary border border-white/20">Top rated</span></div>
-                  <div><p className="text-on-primary/60 text-[10px] font-mono uppercase tracking-[0.2em] mb-2 font-black">On-time rate</p><h2 className="text-5xl font-mono font-bold text-on-primary tracking-tighter leading-none">98<span className="text-on-primary/30 font-light">%</span></h2></div>
-                </motion.div>
+            <motion.div key="driver" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-8">
+              <section className="space-y-2">
+                <h2 className={`text-4xl font-headline font-bold tracking-tighter italic ${getAccentColor()}`}>
+                  Habari, {user.full_name.split(' ')[0]}.
+                </h2>
+                <p className="text-on-surface-variant text-[10px] font-mono uppercase tracking-[0.4em] font-black">
+                  {user.area ? `Based in ${user.area}` : 'Errands'}
+                </p>
               </section>
               <DriverDashboard user={user} />
-              <motion.section className="section-recession p-8 relative overflow-hidden">
-                <div className="flex justify-between items-center mb-8">
-                  <div><h4 className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.3em] mb-2">Earnings this week</h4><p className="text-[10px] font-mono text-secondary font-black tracking-widest uppercase opacity-70 italic">Last 4 weeks</p></div>
-                  <TrendingUp size={32} className="text-secondary opacity-30" />
-                </div>
-                <div className="h-32 flex items-end gap-2 px-1">
-                  {[30, 45, 20, 80, 50, 65, 40, 90].map((h, i) => (
-                    <motion.div key={i} initial={{ height: 0 }} animate={{ height: `${h}%` }} transition={{ duration: 1.5, delay: i * 0.1, ease: [0.22, 1, 0.36, 1] }}
-                      className={`flex-1 rounded-t-sm ${h > 70 ? 'bg-secondary' : 'bg-surface-container-highest opacity-50'} h-full`} />
-                  ))}
-                </div>
-              </motion.section>
             </motion.div>
           )}
 
-          {/* ── HOME: SHOPKEEPER ── */}
+          {/* ── HOME: SHOP ── */}
           {tab === 'home' && view === 'shopkeeper' && (
-            <motion.div key="shopkeeper" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-12">
+            <motion.div key="shopkeeper" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="space-y-8">
               <section className="space-y-2">
-                <h2 className={`text-5xl font-headline font-bold tracking-tighter italic ${getAccentColor()}`}>
-                  {user.business_name ?? 'Business Hub'}
+                <h2 className={`text-4xl font-headline font-bold tracking-tighter italic ${getAccentColor()}`}>
+                  {user.business_name ?? 'My shop'}
                 </h2>
-                <p className="text-on-surface-variant text-[10px] font-mono uppercase tracking-[0.4em] font-black">Delivery operations</p>
+                <p className="text-on-surface-variant text-[10px] font-mono uppercase tracking-[0.4em] font-black">
+                  {user.area ?? 'Mtwara'}
+                </p>
               </section>
-              <UserDashboard user={user} />
-              <section className="grid grid-cols-2 gap-4 pb-12">
-                {[
-                  { label: 'Deliveries sent',  val: '52',   accent: 'text-primary'   },
-                  { label: 'This month (TSh)', val: '300k', accent: 'text-on-surface' },
-                  { label: 'Avg delivery',     val: '14m',  accent: 'text-secondary'  },
-                  { label: 'Driver rating',    val: '4.9',  accent: 'text-primary'   },
-                ].map((stat, i) => (
-                  <motion.div key={i} className="section-recession p-6 flex flex-col justify-between aspect-video">
-                    <span className="text-[9px] font-mono font-black text-on-surface-variant uppercase tracking-[0.2em]">{stat.label}</span>
-                    <p className={`text-3xl font-mono font-bold tracking-tighter ${stat.accent}`}>{stat.val}</p>
-                  </motion.div>
-                ))}
-              </section>
+              <ShopHome user={user} />
             </motion.div>
           )}
 
@@ -461,7 +354,7 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
             className={`flex-1 flex flex-col items-center justify-center rounded-2xl py-4 transition-all duration-300 ${tab === 'home' ? `${getViewColor()} text-on-primary shadow-xl border border-white/10` : 'text-on-surface-variant'}`}>
             <Home size={22} fill={tab === 'home' ? 'currentColor' : 'none'} />
             <span className="text-[10px] font-mono font-black mt-1.5 uppercase tracking-[0.2em]">
-              {view === 'commuter' ? 'Home' : view === 'driver' ? 'Drive' : 'Hub'}
+              {view === 'commuter' ? 'Shops' : view === 'driver' ? 'Errands' : 'My shop'}
             </span>
           </motion.button>
           <motion.button whileTap={{ scale: 0.9 }} onClick={() => setTab('history')}
