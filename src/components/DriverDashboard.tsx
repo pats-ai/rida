@@ -4,6 +4,7 @@ import { MapPin, Phone, ShoppingBag, Home } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { RidaUser } from '../lib/auth';
 import { sendNotification } from '../lib/notifications';
+import { feeText, totalText } from '../lib/fees';
 
 // ─────────────────────────────────────────────────────────────
 // What a rider sees:
@@ -22,7 +23,9 @@ interface Errand {
   dropoff_location: string;
   items_wanted: string | null;
   max_spend: number | null;
-  offered_fee: number | null;
+  guide_fee_min: number | null;
+  guide_fee_max: number | null;
+  final_fee: number | null;
   item_cost: number | null;
   shop_name: string | null;
   shop_area: string | null;
@@ -43,9 +46,11 @@ export function DriverDashboard({ user }: { user: RidaUser }) {
   const [acting, setActing]     = useState<string | null>(null);
   const [notice, setNotice]     = useState('');
 
-  // Per-card inputs for the "I've bought it" step (keyed by errand id)
-  const [paid, setPaid] = useState<Record<string, string>>({});
-  const [fee,  setFee]  = useState<Record<string, string>>({});
+  // Per-card inputs (keyed by errand id):
+  //   paid     = real price of the items (at "I've bought it")
+  //   feeTaken = fee actually received (at "Delivered & paid") — just a record
+  const [paid,     setPaid]     = useState<Record<string, string>>({});
+  const [feeTaken, setFeeTaken] = useState<Record<string, string>>({});
 
   // ── Load (server-side filtered — we only download what we need) ──
   const load = async () => {
@@ -130,25 +135,30 @@ export function DriverDashboard({ user }: { user: RidaUser }) {
   const markBought = async (e: Errand) => {
     const cost = parseInt(paid[e.id] ?? '', 10);
     if (!Number.isFinite(cost) || cost < 0) { setNotice('Enter how much you paid for the items.'); return; }
-    // The fee may have been agreed by phone — rider can correct it here.
-    const finalFee = fee[e.id] !== undefined && fee[e.id] !== '' ? parseInt(fee[e.id], 10) : (e.offered_fee ?? 0);
-
     setActing(e.id); setNotice('');
     const { error } = await supabase.from('ride_requests')
-      .update({ status: 'bought', item_cost: cost, offered_fee: finalFee })
+      .update({ status: 'bought', item_cost: cost })
       .eq('id', e.id).eq('driver_id', user.id);
     if (error) setNotice('Could not save. Please try again.');
     else {
+      const total = totalText(cost, e.guide_fee_min, e.guide_fee_max);
       await sendNotification(e.user_id, '🛍️ Items bought',
-        `Items cost ${fmt(cost)} TSh + fee ${fmt(finalFee)} TSh = ${fmt(cost + finalFee)} TSh to pay on delivery.`);
+        total
+          ? `Items cost ${fmt(cost)} TSh. With the usual delivery fee you pay about ${total}.`
+          : `Items cost ${fmt(cost)} TSh. Agree the delivery fee with your rider.`);
     }
     setActing(null);
   };
 
   // ── Delivered & paid ─────────────────────────────────────
   const complete = async (e: Errand) => {
+    // Prefilled with the low end of the usual fee; rider changes it if different.
+    const raw = feeTaken[e.id] ?? (e.guide_fee_min != null ? String(e.guide_fee_min) : '');
+    const received = parseInt(raw, 10);
+    if (!Number.isFinite(received) || received < 0) { setNotice('Enter the delivery fee you received.'); return; }
+
     setActing(e.id); setNotice('');
-    await supabase.from('ride_requests').update({ status: 'completed' }).eq('id', e.id).eq('driver_id', user.id);
+    await supabase.from('ride_requests').update({ status: 'completed', final_fee: received }).eq('id', e.id).eq('driver_id', user.id);
     await sendNotification(e.user_id, '✅ Delivered', 'Your order has been delivered. Thank you!');
     setActing(null);
   };
@@ -180,7 +190,7 @@ export function DriverDashboard({ user }: { user: RidaUser }) {
         {mine.map(e => {
           const cost  = parseInt(paid[e.id] ?? '', 10);
           const overLimit = e.max_spend != null && Number.isFinite(cost) && cost > e.max_spend;
-          const total = e.item_cost != null ? e.item_cost + (e.offered_fee ?? 0) : null;
+          const total = e.item_cost != null ? totalText(e.item_cost, e.guide_fee_min, e.guide_fee_max) : null;
           return (
             <motion.div key={e.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
               className="section-recession p-5 mb-3 border border-secondary/20">
@@ -194,7 +204,7 @@ export function DriverDashboard({ user }: { user: RidaUser }) {
               <p className="text-xs text-on-surface-variant mt-1 flex items-center gap-1.5"><Home size={12} /> Deliver to: {e.dropoff_location}</p>
               <div className="mt-2 text-xs font-mono text-on-surface-variant space-y-0.5">
                 {e.max_spend != null && <p>Customer's limit for items: {fmt(e.max_spend)} TSh</p>}
-                {e.offered_fee != null && <p>Fee offered: {fmt(e.offered_fee)} TSh</p>}
+                <p>Usual delivery fee: {feeText(e.guide_fee_min, e.guide_fee_max) ?? 'agree with the customer'}</p>
               </div>
 
               {e.customer_phone && (
@@ -210,9 +220,6 @@ export function DriverDashboard({ user }: { user: RidaUser }) {
                   <input className={inputCls} type="number" inputMode="numeric" min="0"
                     placeholder="How much did you pay for the items? (TSh)"
                     value={paid[e.id] ?? ''} onChange={ev => setPaid(p => ({ ...p, [e.id]: ev.target.value }))} />
-                  <input className={inputCls} type="number" inputMode="numeric" min="0"
-                    placeholder={`Your fee (TSh)${e.offered_fee != null ? ` — offered ${fmt(e.offered_fee)}` : ''}`}
-                    value={fee[e.id] ?? ''} onChange={ev => setFee(p => ({ ...p, [e.id]: ev.target.value }))} />
                   {overLimit && (
                     <p className="text-xs font-mono text-yellow-400">
                       ⚠️ That is above the customer's limit. Call the customer to confirm before continuing.
@@ -232,13 +239,16 @@ export function DriverDashboard({ user }: { user: RidaUser }) {
               {/* Step 2 → completed */}
               {e.status === 'bought' && (
                 <div className="mt-4 pt-4 border-t border-outline-variant space-y-3">
-                  {total != null && (
-                    <div className="font-mono text-sm space-y-0.5">
-                      <p>Items you paid: {fmt(e.item_cost ?? 0)} TSh</p>
-                      <p>Your fee: {fmt(e.offered_fee ?? 0)} TSh</p>
-                      <p className="text-secondary font-bold">Collect from customer: {fmt(total)} TSh</p>
-                    </div>
-                  )}
+                  <div className="font-mono text-sm space-y-0.5">
+                    <p>Items you paid: {fmt(e.item_cost ?? 0)} TSh</p>
+                    <p>Usual delivery fee: {feeText(e.guide_fee_min, e.guide_fee_max) ?? 'agree with the customer'}</p>
+                    {total && <p className="text-secondary font-bold">Collect about: {total}</p>}
+                    <p className="text-xs text-on-surface-variant pt-1">Settle the final fee with the customer when you arrive.</p>
+                  </div>
+                  <input className={inputCls} type="number" inputMode="numeric" min="0"
+                    placeholder="Delivery fee you received (TSh)"
+                    value={feeTaken[e.id] ?? (e.guide_fee_min != null ? String(e.guide_fee_min) : '')}
+                    onChange={ev => setFeeTaken(p => ({ ...p, [e.id]: ev.target.value }))} />
                   <motion.button whileTap={{ scale: 0.97 }} disabled={acting === e.id} onClick={() => complete(e)}
                     className="w-full primary-cta py-3 rounded-xl text-sm font-bold">
                     Delivered & paid
@@ -278,9 +288,7 @@ export function DriverDashboard({ user }: { user: RidaUser }) {
             <p className="text-xs text-on-surface-variant mt-1 flex items-center gap-1.5"><MapPin size={12} /> To: {e.dropoff_location}</p>
             <div className="mt-2 text-xs font-mono text-on-surface-variant space-y-0.5">
               {e.max_spend != null && <p>Items up to: {fmt(e.max_spend)} TSh (your cash)</p>}
-              {e.offered_fee != null
-                ? <p>Fee offered: {fmt(e.offered_fee)} TSh</p>
-                : <p>No fee offered — agree by phone</p>}
+              <p>Usual delivery fee: {feeText(e.guide_fee_min, e.guide_fee_max) ?? 'agree with the customer'}</p>
             </div>
             <motion.button whileTap={{ scale: 0.97 }} disabled={acting === e.id} onClick={() => accept(e)}
               className="w-full primary-cta py-3 rounded-xl text-sm font-bold mt-4">

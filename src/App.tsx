@@ -8,7 +8,7 @@ import {
 import { ShopHome }       from "./components/ShopHome";
 import { AreaPicker }     from "./components/AreaPicker";
 import { ErrandHistory, CompletedCount } from "./components/ErrandHistory";
-import { CustomerHome }   from "./components/CustomerHome";
+import { CustomerHome, type Reorder } from "./components/CustomerHome";
 import { DriverDashboard } from "./components/DriverDashboard";
 import { AuthScreen }     from "./components/AuthScreen";
 import { supabase }       from "./lib/supabase";
@@ -37,6 +37,7 @@ export default function App() {
   const [view,    setView]    = useState<'commuter' | 'driver' | 'shopkeeper'>('commuter');
   const [tab,     setTab]     = useState<Tab>('home');
   const [showNotifs, setShowNotifs] = useState(false);
+  const [reorder, setReorder] = useState<Reorder | null>(null); // "Order again" from History
   const [notifs, setNotifs]   = useState<Notification[]>(SAMPLE_NOTIFICATIONS);
 const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
   // ── Restore session on load ──────────────────────────────
@@ -245,7 +246,7 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
           {/* ── HISTORY TAB ── */}
           {tab === 'history' && (
             <motion.div key="history" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }}>
-              <ErrandHistory user={user} />
+              <ErrandHistory user={user} onReorder={(items, shopId) => { setReorder({ items, shopId }); setTab('home'); }} />
             </motion.div>
           )}
 
@@ -304,7 +305,7 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
                   </h2>
                 </div>
               </motion.section>
-              <CustomerHome user={user} />
+              <CustomerHome user={user} reorder={reorder} onReorderUsed={() => setReorder(null)} />
             </motion.div>
           )}
 

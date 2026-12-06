@@ -8,23 +8,28 @@ import { RidaUser } from '../lib/auth';
 
 interface Row {
   id: string;
+  user_id: string;
+  shop_id: string | null;
   status: string;
   items_wanted: string | null;
   shop_name: string | null;
   item_cost: number | null;
-  offered_fee: number | null;
+  final_fee: number | null;
   created_at: string;
 }
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
-export function ErrandHistory({ user }: { user: RidaUser }) {
+export function ErrandHistory({ user, onReorder }: {
+  user: RidaUser;
+  onReorder?: (items: string, shopId: string | null) => void;
+}) {
   const [rows, setRows]       = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     supabase.from('ride_requests')
-      .select('id, status, items_wanted, shop_name, item_cost, offered_fee, created_at')
+      .select('id, user_id, shop_id, status, items_wanted, shop_name, item_cost, final_fee, created_at')
       .eq('type', 'errand')
       .in('status', ['completed', 'cancelled'])
       .or(`user_id.eq.${user.id},driver_id.eq.${user.id},shop_id.eq.${user.id}`)
@@ -54,8 +59,16 @@ export function ErrandHistory({ user }: { user: RidaUser }) {
           </p>
           {r.status === 'completed' && r.item_cost != null && (
             <p className="text-xs font-mono mt-2">
-              Items {fmt(r.item_cost)} + fee {fmt(r.offered_fee ?? 0)} = <span className="font-bold">{fmt(r.item_cost + (r.offered_fee ?? 0))} TSh</span>
+              Items {fmt(r.item_cost)}
+              {r.final_fee != null && <> + fee {fmt(r.final_fee)} = <span className="font-bold">{fmt(r.item_cost + r.final_fee)} TSh</span></>}
             </p>
+          )}
+          {/* Customers can repeat an order with one tap */}
+          {onReorder && r.user_id === user.id && r.items_wanted && (
+            <button onClick={() => onReorder(r.items_wanted as string, r.shop_id)}
+              className="mt-3 text-xs font-bold text-primary underline">
+              Order again
+            </button>
           )}
         </motion.div>
       ))}
