@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 
 import { UserDashboard }  from "./components/UserDashboard";
+import { CustomerHome }   from "./components/CustomerHome";
 import { DriverDashboard } from "./components/DriverDashboard";
 import { AuthScreen }     from "./components/AuthScreen";
 import { supabase }       from "./lib/supabase";
@@ -356,37 +357,13 @@ const { status: notifStatus, enable: enableNotif } = useFCM(user?.id ?? null);
                   referrerPolicy="no-referrer"
                 />
                 <div className="absolute bottom-8 left-8 z-20 max-w-[80%]">
-                  <p className="text-[10px] font-mono text-primary uppercase tracking-[0.3em] mb-3">Rides · Deliveries · Mtwara</p>
+                  <p className="text-[10px] font-mono text-primary uppercase tracking-[0.3em] mb-3">Order from shops in town</p>
                   <h2 className="font-headline text-5xl font-bold text-on-surface tracking-tighter leading-[0.9] mb-4">
                     Habari,<br /><span className="text-primary italic opacity-90">{user.full_name.split(' ')[0]}.</span>
                   </h2>
                 </div>
               </motion.section>
-              <UserDashboard user={user} />
-              <motion.section className="section-recession p-8 relative overflow-hidden group">
-                <div className="flex justify-between items-start mb-8">
-                  <div>
-                    <h3 className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em] mb-2">Your plan</h3>
-                    <p className="text-primary font-bold text-xl tracking-tight">Commuter</p>
-                  </div>
-                  <div className="bg-surface-container-high px-4 py-1.5 rounded-full text-[9px] font-mono text-on-surface-variant flex items-center gap-2">
-                    <RefreshCcw size={10} className="animate-spin-slow opacity-50" /> Renews in 14 days
-                  </div>
-                </div>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-end">
-                    <div className="flex flex-col">
-                      <span className="text-[10px] font-mono text-on-surface-variant uppercase tracking-widest">Rides used</span>
-                      <span className="text-3xl font-mono font-bold text-on-surface">14 <span className="text-on-surface-variant font-light">/ 30</span></span>
-                    </div>
-                    <span className="text-[10px] font-mono text-primary uppercase tracking-widest font-black">46% remaining</span>
-                  </div>
-                  <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden">
-                    <motion.div initial={{ width: 0 }} animate={{ width: "46%" }} transition={{ duration: 1, delay: 0.5 }}
-                      className="h-full progress-blade shadow-[0_0_15px_rgba(200,240,74,0.3)]" />
-                  </div>
-                </div>
-              </motion.section>
+              <CustomerHome user={user} />
             </motion.div>
           )}
 
