@@ -205,7 +205,7 @@ export function CustomerHome({ user }: { user: RidaUser }) {
 
                 <div className="mt-3 text-xs font-mono text-on-surface-variant space-y-0.5">
                   {er.max_spend != null && <p>Spend up to: {fmt(er.max_spend)} TSh</p>}
-                  {er.offered_fee != null && <p>Rider fee offered: {fmt(er.offered_fee)} TSh</p>}
+                  {er.offered_fee != null && <p>Rider fee: {fmt(er.offered_fee)} TSh</p>}
                 </div>
 
                 {/* Once the rider has bought the items he enters the real price. */}
