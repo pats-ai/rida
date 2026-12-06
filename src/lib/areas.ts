@@ -6,6 +6,9 @@
 // ✏️ This list is a first guess — edit it to match how people in
 // Mtwara actually name their areas. Add or remove freely.
 export const AREAS = [
+  'Chikongola',
+  'Bima',
+  'Madukani',
   'Chuno',
   'Likombe',
   'Majengo',
