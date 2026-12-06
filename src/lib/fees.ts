@@ -31,25 +31,58 @@ export interface FeeGuide { min: number; max: number }
 // Rounded to the nearest 500 and never below MIN_FEE.
 //
 // ✏️ HOW TO FILL IN: for each area, add its position below.
-// Get it from Google Maps: press and hold on the middle of the area,
-// and the two numbers that appear at the top (like -10.27, 40.18) are
-// [latitude, longitude]. Names must match src/lib/areas.ts exactly.
-// Areas with no position here simply don't get a distance-based fee.
-export const AREA_POINTS: Record<string, [number, number]> = {
-  // 'Shangani':            [ , ],   // ← needed: it is part of the yardstick
-  // 'Mjini (town centre)': [ , ],   // ← needed: it is part of the yardstick
-  // 'Kianga':              [ , ],
-  // 'Kambarage':           [ , ],
-  // 'Magomeni':            [ , ],
-  // 'Naliendele':          [ , ],
-  // 'Chuno':               [ , ],
-  // 'Likombe':             [ , ],
-  // 'Majengo':             [ , ],
-  // 'Mikindani':           [ , ],
-  // 'Rahaleo':             [ , ],
-  // 'Ufukoni':             [ , ],
-  // 'Vigaeni':             [ , ],
+// Copy it straight from Google Maps, in either style, between backticks:
+//     `10°15'50.2"S 40°10'29.1"E`     (degrees, minutes, seconds)
+//     `-10.2639, 40.1748`             (plain decimal numbers)
+// Names must match src/lib/areas.ts exactly. Areas with no position
+// here simply don't get a distance-based fee.
+const AREA_POSITIONS: Record<string, string> = {
+  'Shangani':            `10°15'50.2"S 40°10'29.1"E`,
+  // 'Mjini (town centre)': ``,   // ← needed next: part of the yardstick
+  // 'Kianga':              ``,
+  // 'Kambarage':           ``,
+  // 'Magomeni':            ``,
+  // 'Naliendele':          ``,
+  // 'Chuno':               ``,
+  // 'Likombe':             ``,
+  // 'Majengo':             ``,
+  // 'Mikindani':           ``,
+  // 'Rahaleo':             ``,
+  // 'Ufukoni':             ``,
+  // 'Vigaeni':             ``,
 };
+
+// Turns either style into [latitude, longitude], or null if it can't be read.
+export function parsePosition(text: string): [number, number] | null {
+  const t = text.trim();
+
+  // Style 1: degrees ° minutes ' seconds " plus N/S/E/W
+  const dms = [...t.matchAll(/(\d+(?:\.\d+)?)\s*°\s*(?:(\d+(?:\.\d+)?)\s*['′]\s*)?(?:(\d+(?:\.\d+)?)\s*["″]\s*)?([NSEW])/gi)];
+  if (dms.length === 2) {
+    let lat: number | null = null, lng: number | null = null;
+    for (const m of dms) {
+      const value = Number(m[1]) + Number(m[2] ?? 0) / 60 + Number(m[3] ?? 0) / 3600;
+      const hemi = m[4].toUpperCase();
+      if (hemi === 'N') lat = value;
+      else if (hemi === 'S') lat = -value;
+      else if (hemi === 'E') lng = value;
+      else lng = -value;
+    }
+    return lat !== null && lng !== null ? [lat, lng] : null;
+  }
+
+  // Style 2: two plain numbers, latitude first
+  const dec = t.match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+  return dec ? [Number(dec[1]), Number(dec[2])] : null;
+}
+
+export const AREA_POINTS: Record<string, [number, number]> = Object.fromEntries(
+  Object.entries(AREA_POSITIONS).flatMap(([area, text]) => {
+    const p = parsePosition(text);
+    if (!p) console.warn(`fees.ts: could not read the position for "${area}": ${text}`);
+    return p ? [[area, p]] : [];
+  })
+);
 
 const YARDSTICK = { a: 'Shangani', b: 'Mjini (town centre)', fee: 3000 };
 const MIN_FEE   = 1000;
