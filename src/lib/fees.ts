@@ -38,7 +38,7 @@ export interface FeeGuide { min: number; max: number }
 // here simply don't get a distance-based fee.
 const AREA_POSITIONS: Record<string, string> = {
   'Shangani':            `10°15'50.2"S 40°10'29.1"E`,
-  // 'Mjini (town centre)': ``,   // ← needed next: part of the yardstick
+  'Mjini (town centre)': `10°16'24.3"S 40°11'11.9"E`,
   // 'Kianga':              ``,
   // 'Kambarage':           ``,
   // 'Magomeni':            ``,
