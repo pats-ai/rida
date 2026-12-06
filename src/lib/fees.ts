@@ -21,12 +21,67 @@ const FEES: Record<string, [number, number]> = {
 
 export interface FeeGuide { min: number; max: number }
 
+// ── Fees by DISTANCE ───────────────────────────────────────────
+// For pairs NOT listed above, the fee is worked out from how far apart
+// the two areas are, using one known price as the yardstick:
+//
+//     Shangani ↔ Mjini  =  3,000 TSh      (you vouch for this one)
+//
+// Twice that distance ≈ 6,000, half of it ≈ 1,500, and so on.
+// Rounded to the nearest 500 and never below MIN_FEE.
+//
+// ✏️ HOW TO FILL IN: for each area, add its position below.
+// Get it from Google Maps: press and hold on the middle of the area,
+// and the two numbers that appear at the top (like -10.27, 40.18) are
+// [latitude, longitude]. Names must match src/lib/areas.ts exactly.
+// Areas with no position here simply don't get a distance-based fee.
+export const AREA_POINTS: Record<string, [number, number]> = {
+  // 'Shangani':            [ , ],   // ← needed: it is part of the yardstick
+  // 'Mjini (town centre)': [ , ],   // ← needed: it is part of the yardstick
+  // 'Kianga':              [ , ],
+  // 'Kambarage':           [ , ],
+  // 'Magomeni':            [ , ],
+  // 'Naliendele':          [ , ],
+  // 'Chuno':               [ , ],
+  // 'Likombe':             [ , ],
+  // 'Majengo':             [ , ],
+  // 'Mikindani':           [ , ],
+  // 'Rahaleo':             [ , ],
+  // 'Ufukoni':             [ , ],
+  // 'Vigaeni':             [ , ],
+};
+
+const YARDSTICK = { a: 'Shangani', b: 'Mjini (town centre)', fee: 3000 };
+const MIN_FEE   = 1000;
+const ROUND_TO  = 500;
+
+// Straight-line distance in km between two [lat, lng] points.
+function km(p: [number, number], q: [number, number]): number {
+  const R = 6371, rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(q[0] - p[0]), dLng = rad(q[1] - p[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(p[0])) * Math.cos(rad(q[0])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
 // Returns the usual fee range between two areas, or null if we don't know yet.
 export function feeGuide(areaA?: string | null, areaB?: string | null): FeeGuide | null {
   if (!areaA || !areaB) return null;
-  const key = [areaA, areaB].sort().join('|');
-  const f = FEES[key];
-  return f ? { min: f[0], max: f[1] } : null;
+
+  // 1. A fee you set for this exact pair always wins.
+  const f = FEES[[areaA, areaB].sort().join('|')];
+  if (f) return { min: f[0], max: f[1] };
+
+  // 2. Otherwise work it out from the distance, if all three positions are known.
+  const pA = AREA_POINTS[areaA], pB = AREA_POINTS[areaB];
+  const y1 = AREA_POINTS[YARDSTICK.a], y2 = AREA_POINTS[YARDSTICK.b];
+  if (!pA || !pB || !y1 || !y2) return null;
+
+  const yardstickKm = km(y1, y2);
+  if (yardstickKm <= 0) return null;
+
+  const raw = YARDSTICK.fee * (km(pA, pB) / yardstickKm);
+  const fee = Math.max(MIN_FEE, Math.round(raw / ROUND_TO) * ROUND_TO);
+  return { min: fee, max: fee };
 }
 
 const fmt = (n: number) => n.toLocaleString('en-US');

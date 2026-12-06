@@ -41,6 +41,11 @@ The usual fee comes from `src/lib/fees.ts` (shop area ↔ delivery area). Only t
 listed there show a number; others say "agree with the rider". Add pairs as you research them.
 Test pairs already in: Kianga ↔ Shangani (2,000) and Kambarage ↔ Shangani (1,000–1,500).
 
+**Fees by distance:** for any pair not listed, the fee is worked out from distance, using
+Shangani ↔ Mjini = 3,000 as the yardstick. This only starts working once you add each area's
+position to `AREA_POINTS` in `src/lib/fees.ts` (Google Maps: press and hold on the area, copy the
+two numbers shown). Shangani and Mjini (town centre) are needed first.
+
 ## 5. Also try
 - Two riders tap Accept at the same moment → one gets "another rider just took that one".
 - Customer cancels while "Waiting for a rider" → it disappears from the rider's list.
