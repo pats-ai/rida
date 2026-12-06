@@ -50,6 +50,9 @@ const AREA_POSITIONS: Record<string, string> = {
   // 'Rahaleo':             ``,
   // 'Ufukoni':             ``,
   // 'Vigaeni':             ``,
+  // 'Chikongola',           ``,
+  // 'Bima',                 ``,
+  // 'Madukani',             ``,
 };
 
 // Turns either style into [latitude, longitude], or null if it can't be read.
