@@ -21,7 +21,8 @@ export const AREAS = [
   'Shangani',
   'Ufukoni',
   'Vigaeni',
-  'Mjini (town centre)',
+  'Mjini (town centre)'
+  'Mkanaledi Bus Stand',
   'Other',
 ] as const;
 
